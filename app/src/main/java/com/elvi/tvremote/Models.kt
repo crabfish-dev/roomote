@@ -24,6 +24,10 @@ data class RemoteUiState(
     val maxVolume: Int? = null,
     val muted: Boolean = false,
     val powerOn: Boolean? = null,
+    val textInputSupported: Boolean = false,
+    /** Some TVs accept text without advertising a focused field. */
+    val textInputReady: Boolean = false,
+    val textInputError: String? = null,
 )
 
 /** Accept hostnames and numeric addresses, never URLs, paths, credentials, or shell text. */

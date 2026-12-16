@@ -117,6 +117,8 @@ class RemoteClientIntegrationTest {
         try {
             client.connect(HOST, server.port, listener)
             assertTrue("Remote never became ready", listener.connected.await(10, TimeUnit.SECONDS))
+            assertTrue("Unsupported text must not send a packet or disconnect the remote",
+                runCatching { client.sendText("test") }.exceptionOrNull() is RemoteClient.TextInputException)
             client.sendKey(3)
             assertTrue("No volume callback", listener.volume.await(10, TimeUnit.SECONDS))
             assertTrue("No power callback", listener.power.await(10, TimeUnit.SECONDS))
@@ -124,6 +126,53 @@ class RemoteClientIntegrationTest {
             assertEquals(true, listener.lastPower)
         } finally {
             keepOpen.countDown()
+        }
+        transcript.get(10, TimeUnit.SECONDS)
+    }
+
+    @Test fun negotiatedTextUsesCurrentTvFieldAndRejectionDoesNotDropNavigation() {
+        val identity = newIdentity()
+        pair(identity)
+        val server = newServer(identity)
+        val listener = RecordingListener()
+        val text = " Grüße 👋"
+        val transcript = pool.submit {
+            server.accept().use { socket ->
+                negotiate(socket, features = 103)
+                // The field can be announced before the session's start frame.
+                send(socket, message(20, message(1, scalar(1, 5)) + message(2, scalar(1, 68))))
+                send(socket, message(21, scalar(1, 1) + scalar(2, 3)))
+                send(socket, message(40, scalar(1, 1)))
+                val batch = decode(readMessage(socket.inputStream).getValue(21).bytes!!)
+                assertEquals(5L, batch.getValue(1).number)
+                assertEquals(68L, batch.getValue(2).number)
+                val edit = decode(batch.getValue(3).bytes!!)
+                assertEquals(1L, edit.getValue(1).number)
+                val insertion = decode(edit.getValue(2).bytes!!)
+                assertEquals(text.length.toLong(), insertion.getValue(1).number)
+                assertEquals(text.length.toLong(), insertion.getValue(2).number)
+                assertArrayEquals(text.toByteArray(Charsets.UTF_8), insertion.getValue(3).bytes)
+                send(socket, message(20, byteArrayOf())) // Focus lost.
+                send(socket, message(3, message(2, message(21, byteArrayOf()))))
+                val key = decode(readMessage(socket.inputStream).getValue(10).bytes!!)
+                assertEquals("Key session should still work", 3L, key.getValue(1).number)
+            }
+        }
+        try {
+            client.connect(HOST, server.port, listener)
+            assertTrue("No field readiness callback", listener.textReady.await(10, TimeUnit.SECONDS))
+            for (invalid in listOf("", "x".repeat(RemoteClient.MAX_TEXT_LENGTH + 1), "\uD83D")) {
+                assertTrue("Invalid text must be rejected locally",
+                    runCatching { client.sendText(invalid) }.exceptionOrNull() is RemoteClient.TextInputException)
+            }
+            client.sendText(text)
+            assertTrue("No text rejection callback", listener.textRejected.await(10, TimeUnit.SECONDS))
+            assertEquals("A field notification from the old app remained active",
+                true to false, listener.lastTextStatus)
+            client.sendKey(3)
+        } catch (error: Throwable) {
+            surfaceServerFailure(transcript)
+            throw error
         }
         transcript.get(10, TimeUnit.SECONDS)
     }
@@ -474,20 +523,20 @@ class RemoteClientIntegrationTest {
         transcript.get(10, TimeUnit.SECONDS)
     }
 
-    private fun negotiate(socket: SSLSocket) {
+    private fun negotiate(socket: SSLSocket, features: Long = 99) {
         // Large unknown field forces a multibyte frame length. Split that prefix
         // across separate TLS writes so readFrame must tolerate partial input.
-        val configuration = frame(message(1, scalar(1, 99) + message(2, byteArrayOf())) +
+        val configuration = frame(message(1, scalar(1, features) + message(2, byteArrayOf())) +
             message(90, ByteArray(150) { 0x31 }))
         socket.outputStream.write(configuration, 0, 1)
         socket.outputStream.flush()
         socket.outputStream.write(configuration, 1, configuration.size - 1)
         socket.outputStream.flush()
         val response = decode(readMessage(socket.inputStream).getValue(1).bytes!!)
-        assertEquals(99L, response.getValue(1).number)
-        send(socket, message(2, scalar(1, 99)))
+        assertEquals(features, response.getValue(1).number)
+        send(socket, message(2, scalar(1, features)))
         val active = decode(readMessage(socket.inputStream).getValue(2).bytes!!)
-        assertEquals(99L, active.getValue(1).number)
+        assertEquals(features, active.getValue(1).number)
     }
 
     private fun newIdentity(): TestIdentity = TestIdentity().also(identities::add)
@@ -523,6 +572,9 @@ class RemoteClientIntegrationTest {
 
     private class RecordingListener : RemoteClient.Listener {
         val connected = CountDownLatch(1)
+        val textReady = CountDownLatch(1)
+        val textRejected = CountDownLatch(1)
+        @Volatile var lastTextStatus: Pair<Boolean, Boolean>? = null
         val volume = CountDownLatch(1)
         val power = CountDownLatch(1)
         val rejectFurtherCallbacks = AtomicBoolean(false)
@@ -537,6 +589,15 @@ class RemoteClientIntegrationTest {
             connected.countDown()
         }
         override fun onDisconnected(message: String) { recordCallback() }
+        override fun onTextInput(supported: Boolean, ready: Boolean) {
+            recordCallback()
+            lastTextStatus = supported to ready
+            if (supported && ready) textReady.countDown()
+        }
+        override fun onTextInputRejected() {
+            recordCallback()
+            textRejected.countDown()
+        }
         override fun onVolume(level: Int, max: Int, muted: Boolean) {
             recordCallback()
             lastVolume = Triple(level, max, muted)

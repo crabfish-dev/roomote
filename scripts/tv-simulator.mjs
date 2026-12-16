@@ -9,7 +9,8 @@
  * pairing_code printed here. A physical USB device can use adb reverse for
  * ports 6466 and 6467, then connect to 127.0.0.1.
  *
- * Stdin commands: status, disconnect, quit. SIGINT/SIGTERM also clean up.
+ * Stdin commands: status, focus, blur, disconnect, quit. SIGINT/SIGTERM also clean up.
+ * Text-capable clients start with a focused field. No received text is logged.
  * No mDNS discovery is advertised and no outbound connections are made.
  */
 import tls from 'node:tls';
@@ -21,7 +22,9 @@ import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 const MAX_FRAME = 262144;
-const FEATURES = 99;
+const KEY_FEATURES = 99;
+const IME = 4;
+const FEATURES = KEY_FEATURES | IME;
 const NONCE = Buffer.from([0x12, 0x34]);
 const EMPTY = Buffer.alloc(0);
 const keyNames = new Map([
@@ -29,6 +32,8 @@ const keyNames = new Map([
   [22, 'RIGHT'], [23, 'OK'], [24, 'VOLUME_UP'], [25, 'VOLUME_DOWN'],
   [26, 'POWER'], [82, 'MENU'], [85, 'PLAY_PAUSE'], [87, 'NEXT'],
   [88, 'PREVIOUS'], [164, 'MUTE'], [178, 'INPUT'],
+  [170, 'TV'], [176, 'SETTINGS'], [243, 'HDMI_1'], [244, 'HDMI_2'],
+  [245, 'HDMI_3'], [246, 'HDMI_4'], [256, 'CONTENTS_MENU'], [257, 'MEDIA_CONTEXT_MENU'],
 ]);
 
 function options(args) {
@@ -259,6 +264,16 @@ function broadcast(bytes) {
   }
 }
 
+function updateField(socket, session, focused) {
+  if (!session.ready || !(session.features & IME)) return;
+  session.ime = focused ? 5 : 0;
+  session.field = focused ? 68 : 0;
+  const state = focused ? concat(message(1, scalar(1, session.ime)), message(2, scalar(1, session.field))) : EMPTY;
+  send(socket, message(20, state));
+  // Observed TV behavior: these misleading counters should not replace the focused ones.
+  if (focused) send(socket, message(21, concat(scalar(1, 1), scalar(2, 3))));
+}
+
 try {
   directory = mkdtempSync(join(tmpdir(), 'roomote-tv-simulator-'));
   chmodSync(directory, 0o700);
@@ -343,16 +358,18 @@ try {
       let ping = 0;
       attachFrames(socket, fields => {
         if (stage === 0) {
-          requireValue(number(body(fields, 1), 1), FEATURES, 'Remote features');
-          send(socket, message(2, scalar(1, FEATURES)));
+          session.features = number(body(fields, 1), 1);
+          if (![KEY_FEATURES, FEATURES].includes(session.features)) throw new Error('Unexpected remote features');
+          send(socket, message(2, scalar(1, session.features)));
           stage = 1;
         } else if (stage === 1) {
-          requireValue(number(body(fields, 2), 1), FEATURES, 'Active features');
+          requireValue(number(body(fields, 2), 1), session.features, 'Active features');
           stage = 2;
           session.ready = true;
           // The stream may coalesce these independent frames.
           send(socket, message(40, scalar(1, tv.power ? 1 : 0)));
           send(socket, volumeMessage());
+          updateField(socket, session, true);
           log('remote_ready', { connection: session.id, ...tv });
           session.keepalive = setInterval(() => {
             send(socket, message(8, scalar(1, ++ping)));
@@ -360,6 +377,26 @@ try {
         } else if (fields.has(9)) {
           requireValue(number(body(fields, 9), 1), ping, 'Ping response');
           log('pong', { connection: session.id, value: ping });
+        } else if (fields.has(21)) {
+          if (!(session.features & IME)) throw new Error('IME was not negotiated');
+          const batch = body(fields, 21);
+          const edit = body(batch, 3);
+          const insertion = body(edit, 2);
+          const value = insertion.get(3)?.bytes;
+          if (!value?.length) throw new Error('Expected nonempty text');
+          const length = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(value).length;
+          requireValue(number(edit, 1), 1, 'Insert operation');
+          requireValue(number(insertion, 1), length, 'Cursor start');
+          requireValue(number(insertion, 2), length, 'Cursor end');
+          requireValue(number(batch, 1), session.ime, 'IME counter');
+          requireValue(number(batch, 2), session.field, 'Field counter');
+          if (!session.ime) {
+            send(socket, message(3, message(2, message(21))));
+            log('text_rejected', { connection: session.id });
+          } else {
+            send(socket, message(22, message(2, scalar(1, ++session.field))));
+            log('text_inserted', { connection: session.id });
+          }
         } else if (fields.has(10)) {
           const command = body(fields, 10);
           const code = number(command, 1);
@@ -417,12 +454,15 @@ try {
     terminal.on('line', line => {
       const command = line.trim().toLowerCase();
       if (command === 'quit' || command === 'exit') void stop('stdin quit');
-      else if (command === 'disconnect') {
+      else if (command === 'focus' || command === 'blur') {
+        for (const [socket, session] of sockets) updateField(socket, session, command === 'focus');
+        log(command);
+      } else if (command === 'disconnect') {
         for (const [socket, session] of sockets) if (session.kind === 'remote') socket.destroy();
         log('forced_disconnect');
       } else if (command === 'status') {
         log('status', { connections: sockets.size, pairedClients: pairedClients.size, keys: keyCount, ...tv });
-      } else if (command) log('command_help', { commands: ['status', 'disconnect', 'quit'] });
+      } else if (command) log('command_help', { commands: ['status', 'focus', 'blur', 'disconnect', 'quit'] });
     });
   }
 } catch (error) {

@@ -15,6 +15,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -189,6 +190,11 @@ class AddressReconnectTest {
 
     @Test fun forgettingCancelsRecoveryAndRemovesOnlyThatIdentity() {
         createController(tvA, tvB)
+        val preferences = RemotePreferences(context)
+        val input = RemoteButton.INPUT
+        val hdmi = input.choices[1]
+        preferences.setShortcut(tvA.id, input, hdmi)
+        preferences.setShortcut(tvB.id, input, hdmi)
         onMain { controller.onForeground() }
         val stale = nextAttempt()
         reject(stale, "Old address unavailable")
@@ -203,6 +209,8 @@ class AddressReconnectTest {
         assertEquals(listOf(tvB.id), saved().map { it.id })
         assertEquals(setOf(tvB.id), client.pins.toSet())
         assertEquals(listOf(tvA.id), client.forgotten)
+        assertEquals(input.default, preferences.shortcut(tvA.id, input))
+        assertEquals(hdmi, preferences.shortcut(tvB.id, input))
         assertNull(LastUsedTvStore(prefs).get(saved()))
         noMoreAttempts()
     }
@@ -301,6 +309,110 @@ class AddressReconnectTest {
         noMoreAttempts()
     }
 
+    @Test fun sendsUnicodeOnlyToASupportedTvEvenIfItDoesNotReportFocus() {
+        createController()
+        onMain {
+            assertFalse(controller.sendText("offline"))
+            controller.onForeground()
+        }
+        val current = nextAttempt()
+        ready(current)
+        callbacks(current) { onTextInput(false, false) }
+        onMain { assertFalse(controller.sendText("unsupported")) }
+        callbacks(current) { onTextInput(true, false) }
+        assertTrue(latest.get().textInputSupported)
+        assertFalse(latest.get().textInputReady)
+        val phrase = " Καλημέρα 📺 日本語 "
+        onMain {
+            assertFalse(controller.sendText(""))
+            assertTrue(controller.sendText(phrase))
+        }
+        assertEquals(phrase, client.texts.poll(3, TimeUnit.SECONDS))
+        assertTrue(client.texts.isEmpty())
+        assertFalse(latest.get().toString().contains(phrase))
+        assertFalse(prefs.all.toString().contains(phrase))
+    }
+
+    @Test fun textRejectionSurvivesRefocusAndClearsOnlyOnRetryOrDisconnect() {
+        createController()
+        onMain { controller.onForeground() }
+        val current = nextAttempt()
+        ready(current)
+        callbacks(current) { onTextInput(true, true) }
+        assertTrue(latest.get().textInputReady)
+        client.textFailure = RemoteClient.TextInputException("unsafe details")
+        onMain { assertTrue(controller.sendText("unsafe details")) }
+        val failed = awaitState { it.textInputError != null }
+        assertEquals(ConnectionPhase.CONNECTED, failed.phase)
+        assertFalse(failed.toString().contains("unsafe details"))
+        callbacks(current) { onTextInput(true, false) }
+        assertEquals(failed.textInputError, latest.get().textInputError)
+        callbacks(current) { onTextInputRejected() }
+        val refusal = latest.get().textInputError
+        assertNotNull(refusal)
+        callbacks(current) { onTextInput(true, true) }
+        assertEquals(refusal, latest.get().textInputError)
+        client.textFailure = null
+        onMain { assertTrue(controller.sendText("retry")) }
+        assertNull(latest.get().textInputError)
+        assertEquals("retry", client.texts.poll(3, TimeUnit.SECONDS))
+        callbacks(current) { onTextInputRejected() }
+        onMain { controller.disconnect() }
+        callbacks(current) { onTextInput(true, true); onTextInputRejected() }
+        assertFalse(latest.get().textInputSupported)
+        assertFalse(latest.get().textInputReady)
+        assertNull(latest.get().textInputError)
+    }
+
+    @Test fun queuedTextAndLateCallbacksCannotReachTheNextTv() {
+        createController(tvA, tvB)
+        onMain { controller.onForeground() }
+        val first = nextAttempt()
+        ready(first)
+        callbacks(first) { onTextInput(true, true) }
+        val busy = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        client.onKey = { busy.countDown(); resume.await(5, TimeUnit.SECONDS) }
+        onMain { controller.sendKey(23) }
+        try {
+            assertTrue(busy.await(3, TimeUnit.SECONDS))
+            onMain {
+                assertTrue(controller.sendText("first TV only"))
+                controller.select(tvB)
+            }
+            assertFalse(latest.get().textInputSupported)
+            assertFalse(latest.get().textInputReady)
+        } finally {
+            resume.countDown()
+        }
+        val second = nextAttempt()
+        ready(second)
+        callbacks(first) { onTextInput(true, true); onTextInputRejected() }
+        assertFalse(latest.get().textInputSupported)
+        callbacks(second) { onTextInput(true, false) }
+        callbacks(first) { onTextInputRejected() }
+        assertNull(latest.get().textInputError)
+        onMain { assertTrue(controller.sendText("second TV only")) }
+        assertEquals("second TV only", client.texts.poll(3, TimeUnit.SECONDS))
+        assertTrue(client.texts.isEmpty())
+    }
+
+    @Test fun textTransportFailureClearsSessionWithoutDisplayingPayload() {
+        createController()
+        onMain { controller.onForeground() }
+        val current = nextAttempt()
+        ready(current)
+        callbacks(current) { onTextInput(true, true) }
+        client.textFailure = IOException("sensitive payload")
+        onMain { assertTrue(controller.sendText("sensitive payload")) }
+        val disconnected = awaitState { it.phase == ConnectionPhase.ERROR }
+        assertFalse(disconnected.toString().contains("sensitive payload"))
+        assertFalse(disconnected.textInputSupported)
+        assertFalse(disconnected.textInputReady)
+        assertNull(disconnected.textInputError)
+        onMain { assertFalse(controller.sendText("retry")) }
+    }
+
     private fun createController(vararg initial: TvDevice, timeoutMs: Long = 5_000) {
         val devices = initial.toList().ifEmpty { listOf(tvA) }
         SavedTvStore(prefs).save(devices)
@@ -355,6 +467,9 @@ class AddressReconnectTest {
         val throwAtHosts = ConcurrentHashMap.newKeySet<String>()
         val pairingRequests = CopyOnWriteArrayList<TvDevice>()
         val forgotten = CopyOnWriteArrayList<String>()
+        val texts = LinkedBlockingQueue<String>()
+        @Volatile var textFailure: Exception? = null
+        @Volatile var onKey: () -> Unit = {}
         override fun connect(tv: TvDevice, listener: RemoteClient.Listener) {
             attempts.offer(Attempt(tv, listener))
             if (tv.host in throwAtHosts) throw IOException("Address is unavailable")
@@ -364,7 +479,11 @@ class AddressReconnectTest {
         override fun hasPairing(id: String) = id in pins
         override fun migratePairing(id: String, host: String) = Unit
         override fun forget(tv: TvDevice) { forgotten += tv.id; pins.remove(tv.id) }
-        override fun sendKey(code: Int) = Unit
+        override fun sendKey(code: Int) = onKey()
+        override fun sendText(text: String) {
+            textFailure?.let { throw it }
+            texts.offer(text)
+        }
         override fun disconnect() = Unit
         override fun cancelPairing() = Unit
     }

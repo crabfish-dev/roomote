@@ -10,8 +10,8 @@ android {
         applicationId = "com.elvi.tvremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 6
-        versionName = (project.findProperty("versionName") as String?) ?: "1.4.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 7
+        versionName = (project.findProperty("versionName") as String?) ?: "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

@@ -20,7 +20,7 @@ import kotlin.concurrent.thread
 /**
  * Local-network Android TV Remote Service v2 client.
  *
- * Call connect, startPairing, completePairing and sendKey on a background executor.
+ * Call connect, startPairing, completePairing, sendKey and sendText on a background executor.
  * Listener callbacks run on the reader thread; marshal UI changes to the main thread.
  * connect returns after TLS setup. Only onConnected means keys can be sent.
  * disconnect/cancelPairing invalidate sessions immediately and intentionally do not notify.
@@ -36,9 +36,13 @@ class RemoteClient(context: Context) {
         fun onDisconnected(message: String)
         fun onVolume(level: Int, max: Int, muted: Boolean)
         fun onPower(isOn: Boolean)
+        /** Some apps accept text without announcing a focused field, so ready is advisory. */
+        fun onTextInput(supported: Boolean, ready: Boolean) {}
+        fun onTextInputRejected() {}
     }
 
     class PairingRequiredException(message: String) : IOException(message)
+    class TextInputException(message: String) : IllegalStateException(message)
 
     private val preferences = context.applicationContext
         .getSharedPreferences("android_tv_peer_pins", Context.MODE_PRIVATE)
@@ -50,6 +54,7 @@ class RemoteClient(context: Context) {
     private class RemoteSession(val pinKey: String, val listener: Listener) {
         @Volatile var socket: SSLSocket? = null
         @Volatile var ready = false
+        @Volatile var ime: RemoteImeState? = null
         val writeLock = Any()
     }
 
@@ -179,6 +184,23 @@ class RemoteClient(context: Context) {
         }
     }
 
+    /** Explicit user submission only. The TV does not reliably acknowledge insertion. */
+    fun sendText(text: String) {
+        val session = synchronized(stateLock) { remote }
+            ?: throw IOException("Connect to a TV before sending text.")
+        if (!session.ready) throw IOException("The TV is still connecting.")
+        if (text.isEmpty() || text.length > MAX_TEXT_LENGTH || !Charsets.UTF_8.newEncoder().canEncode(text)) {
+            throw TextInputException("Enter valid text up to $MAX_TEXT_LENGTH characters.")
+        }
+        val ime = session.ime ?: throw TextInputException("This TV doesn't support remote text input.")
+        try {
+            writeRemote(session, RemoteMessages.text(text, ime))
+        } catch (error: IOException) {
+            failRemote(session, "Could not send text to the TV.")
+            throw error
+        }
+    }
+
     fun disconnect() {
         val previous = synchronized(stateLock) {
             remote.also { remote = null; it?.ready = false }
@@ -266,8 +288,10 @@ class RemoteClient(context: Context) {
                     if (features and RemoteMessages.FEATURE_KEY == 0) {
                         throw IOException("This TV's Remote Service does not support navigation keys.")
                     }
+                    session.ime = if (features and RemoteMessages.FEATURE_IME != 0) RemoteImeState() else null
                     writeRemote(session, RemoteMessages.configure(features))
                     configured = true
+                    if (session.ready) notifyTextInput(session)
                 }
                 if (message.has(2)) {
                     if (!configured) throw IOException("TV sent an unexpected connection handshake")
@@ -277,12 +301,18 @@ class RemoteClient(context: Context) {
                 message.message(8)?.let { ping ->
                     writeRemote(session, RemoteMessages.ping(ping.number(1)))
                 }
+                session.ime?.let { before ->
+                    val updated = before.update(message)
+                    session.ime = updated
+                    if (session.ready && before.fieldReported != updated.fieldReported) notifyTextInput(session)
+                }
                 message.message(40)?.let { start ->
                     if (!configured || !active) throw IOException("TV started before the handshake finished")
                     if (!session.ready) {
                         session.ready = true
                         socket.soTimeout = IDLE_TIMEOUT_MS
                         notifyCurrent(session) { onConnected() }
+                        notifyTextInput(session)
                     }
                     notifyCurrent(session) { onPower(start.number(1) != 0L) }
                 }
@@ -291,13 +321,23 @@ class RemoteClient(context: Context) {
                     val level = volume.number(7).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
                     notifyCurrent(session) { onVolume(level, maximum, volume.number(8) != 0L) }
                 }
-                if (message.has(3)) throw IOException("The TV's Remote Service rejected a command.")
+                if (message.has(3)) {
+                    // A rejected IME edit doesn't invalidate an otherwise healthy key session.
+                    if (session.ready && message.message(3)?.message(2)?.has(21) == true) {
+                        notifyCurrent(session) { onTextInputRejected() }
+                    } else throw IOException("The TV's Remote Service rejected a command.")
+                }
             }
         } catch (error: Exception) {
             failRemote(session, connectionError(error).message ?: "Connection to the TV closed")
         } finally {
             closeQuietly(socket)
         }
+    }
+
+    private fun notifyTextInput(session: RemoteSession) {
+        val ime = session.ime
+        notifyCurrent(session) { onTextInput(ime != null, ime?.fieldReported == true) }
     }
 
     private fun writeRemote(session: RemoteSession, bytes: ByteArray) {
@@ -405,6 +445,7 @@ class RemoteClient(context: Context) {
     }
 
     companion object {
+        const val MAX_TEXT_LENGTH = 1024
         private const val LEGACY_PIN_PREFIX = "peer."
         private const val IDENTITY_PIN_PREFIX = "device."
         private const val CONNECT_TIMEOUT_MS = 8_000

@@ -79,8 +79,59 @@ class ProtoTest {
 
     @Test fun configureAdvertisesOnlyImplementedFeatures() {
         val configuration = Proto.decode(RemoteMessages.configure(RemoteMessages.FEATURES)).message(1)!!
-        assertEquals(99L, configuration.number(1))
+        assertEquals(103L, configuration.number(1)) // Ping, key, IME, power and volume.
         assertEquals("com.elvi.tvremote", configuration.message(2)!!.bytes(5)!!.toString(Charsets.UTF_8))
+    }
+
+    @Test fun imeInsertionUsesUtf16CursorAndPreservesUnicodeAndWhitespace() {
+        // A space, a Greek letter and an emoji occupy 4 UTF-16 units, 7 UTF-8 bytes.
+        val bytes = RemoteMessages.text(" Ω😀", RemoteImeState(5, 68))
+        assertArrayEquals(byteArrayOf(
+            0xaa.toByte(), 0x01, 0x17, // Field 21, 23-byte batch.
+            0x08, 0x05, 0x10, 0x44, // IME 5, field 68.
+            0x1a, 0x11, 0x08, 0x01, 0x12, 0x0d, // Insert, then the text object.
+            0x08, 0x04, 0x10, 0x04, 0x1a, 0x07,
+            0x20, 0xce.toByte(), 0xa9.toByte(), 0xf0.toByte(), 0x9f.toByte(), 0x98.toByte(), 0x80.toByte(),
+        ), bytes)
+    }
+
+    @Test fun imeUsesFocusAndEchoCountersBeforeUnrelatedBatchValues() {
+        val focus = Proto.decode(Proto.encode {
+            message(20) {
+                message(1) { number(1, 5) }
+                message(2) { number(1, 68) }
+            }
+        })
+        val batch = Proto.decode(Proto.encode { message(21) { number(1, 1); number(2, 3) } })
+        val show = Proto.decode(Proto.encode { message(22) { message(2) { number(1, 71) } } })
+        val active = RemoteImeState().update(focus).update(batch)
+        assertTrue(active.fieldReported)
+        assertEquals(5L, active.imeCounter)
+        assertEquals(68L, active.fieldCounter)
+        val next = active.update(show).update(batch)
+        assertEquals(5L, next.imeCounter)
+        assertEquals(71L, next.fieldCounter)
+    }
+
+    @Test fun imeClearsCountersOnAppChangeAndUsesBatchFallback() {
+        val nextApp = Proto.decode(Proto.encode {
+            message(20) { message(1) { string(12, "new.tv.app") } }
+        })
+        val reset = RemoteImeState(5, 68).update(nextApp)
+        assertFalse(reset.fieldReported)
+        assertEquals(0L, reset.imeCounter)
+        assertEquals(0L, reset.fieldCounter)
+        val newField = reset.update(Proto.decode(Proto.encode {
+            message(21) { number(1, 9); number(2, 4) }
+        }))
+        assertEquals(9L, newField.imeCounter)
+        assertEquals(4L, newField.fieldCounter)
+        val fields = newField.update(Proto.decode(Proto.encode {
+            message(22) { message(2) {} }
+            message(21) { number(1, 10); number(2, 5) }
+        }))
+        assertEquals(10L, fields.imeCounter)
+        assertEquals("An explicit zero must override the fallback", 0L, fields.fieldCounter)
     }
 
     private fun assertIoFailure(block: () -> Unit) {

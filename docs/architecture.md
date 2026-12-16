@@ -10,10 +10,10 @@ The Android app uses Kotlin and framework UI components, with a minimum phone AP
 
 | Component | Responsibility |
 | --- | --- |
-| Activity and UI | Keep remote controls on the main screen. The top-right TV icon opens TV settings with discovery, saved devices, connection state/actions and help. Collect the TV pairing code in a separate dialog. |
+| Activity and UI | Keep remote controls on the main screen. Switch navigation modes on the main screen. TV settings groups connection management, help, theme and button choices. Pairing and text entry use separate dialogs. |
 | Discovery | Use Android `NsdManager` to resolve `_androidtvremote2._tcp` advertisements to an address and remote-service port. Advertisements supply candidate addresses, not trusted identity. Manual entry and a saved TV's Update address action cover networks where advertisements cannot be resolved. |
 | Connection controller | Serialize user actions, manage pairing and connection transitions, perform bounded recovery of the last used TV on foreground entry, and deliver state changes to the main thread. |
-| Remote client | Establish TLS connections, perform code pairing, frame protocol-buffer messages, negotiate control, send key events, and handle incoming keepalives and state. |
+| Remote client | Establish TLS connections, perform code pairing, frame protocol-buffer messages, negotiate capabilities, send keys and text edits, and handle incoming keepalives and state. |
 | Local persistence | Keep a stable UUID for each saved TV, its endpoint and discovery hint, the last successful TV's UUID, and certificate pins associated with UUIDs. Only refresh an endpoint after authentication. Migrate the uniquely identified last-successful legacy pairing; preserve other records for explicit pairing. |
 
 The production source is under `app/src/main/java/com/elvi/tvremote/`. `MainActivity.kt` owns the screen, `RemoteController.kt` owns state and the worker executor, `TvDiscovery.kt` resolves services, and `protocol/RemoteClient.kt` owns the network sessions. `ConnectionServices.kt` supplies injectable connection and discovery boundaries for controller tests. `SavedTvStore.kt` handles device records and their identity migration; `LastUsedTvStore.kt` tracks the last successful identity. The client identity lives in AndroidKeyStore; device metadata and TV certificate pins use private app preferences.
@@ -72,15 +72,24 @@ The eligible pin is durably copied before the device schema and last-used select
 
 Pairing secrets and private key material must not appear in logs, documentation, or version control. Their persistence must remain private to the installed application and be excluded from backup where appropriate. Removing local saved state does not necessarily revoke that client's identity on the television; TV-side revocation depends on the service and its settings.
 
+## Controls and text entry in 1.5.0
+
+`RemotePreferences` stores the theme (System by default, Light or Dark) and navigation mode on the phone. It saves Input and Menu choices by TV UUID so they survive IP changes. Forgetting the TV clears both choices. Users try alternatives individually because a successful key write cannot confirm what happened on the TV.
+
+The client negotiates text input only when the TV advertises the IME feature (mask `0x04`). `RemoteImeState` tracks the session's counters from key inject (20) and show request (22), with batch edit (21) as a fallback. A new app notification resets the old counters. Field notifications are advisory because some TV apps accept text without announcing focus.
+
+Only **Send to TV** queues a single insertion for the current connection. The client sends UTF-8 text with UTF-16 cursor offsets in a batch edit, without an Enter key or automatic retry. An explicit rejection of that edit leaves navigation connected. Delivery to the socket does not confirm insertion. Roomote does not persist or log draft text, sent text, or TV field contents. Optional dictation runs through the user's keyboard, whose provider may process speech online.
+
 ## Capability boundaries
 
 | Capability | Behavior |
 | --- | --- |
-| Directional pad, OK, Home, Back | Send Android key codes through the negotiated remote session. |
+| Directional pad, OK, Home, Back | Send Android key codes through the negotiated remote session. The optional touchpad maps swipes to directional keys and taps to OK without pointer control. |
 | Volume and media | Send key events; honor the TV's reported state when available. External audio routing may change behavior. |
-| Menu and input | Send the corresponding key. Firmware may ignore it or show a TV-specific screen. |
+| Menu and Input | Defaults send the corresponding key. Alternatives include Settings, Media menu and Contents for Menu, and HDMI 1–4 or Live TV for Input. Firmware and the active TV app determine the effect. |
 | Power | Send a power key to an already reachable service. Deep standby and hard power-off cannot be solved through an offline socket. |
-| Text, voice, app launch shortcuts | Possible protocol extensions, not implemented in this version. |
+| Text | Requires negotiated IME support and a compatible TV app with an active text field. |
+| Voice assistant, microphone capture, app launch shortcuts | Outside the current implementation. |
 | Casting, infrared, Bluetooth, Remote v1, ADB | Separate transports or protocols, not implemented. |
 
 ## Delivery and validation plan
@@ -99,6 +108,7 @@ Only completed validation should be reported as passed. A build, unit test, or e
 - [Android NSD documentation](https://developer.android.com/develop/connectivity/wifi/use-nsd) explains local service discovery and lifecycle cleanup.
 - [Android TV Remote v2 protocol description](https://github.com/Aymkdn/assistant-freebox-cloud/wiki/Google-TV-%28aka-Android-TV%29-Remote-Control-%28v2%29) documents pairing, remote framing, and the v5 service transition.
 - [androidtvremote2](https://github.com/tronikos/androidtvremote2) is a maintained Python reference implementation of this protocol.
+- [Text entry reports across TV models](https://github.com/tronikos/androidtvremote2/issues/51) explain the precedence of focused-field counters over batch-edit counters.
 - [androidtv-remote](https://github.com/louis49/androidtv-remote) explicitly identifies its client as an implementation of reverse-engineered protocols.
 - [Android ADB documentation](https://developer.android.com/tools/adb#wireless) describes the separate debugging connection and older-device setup.
 - [Android local network permission documentation](https://developer.android.com/privacy-and-security/local-network-permission) should be revisited when raising the app's target SDK; discovery and direct sockets are both subject to evolving platform rules.

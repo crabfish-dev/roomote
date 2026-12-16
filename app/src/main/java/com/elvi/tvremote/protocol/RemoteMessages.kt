@@ -4,9 +4,10 @@ package com.elvi.tvremote.protocol
 internal object RemoteMessages {
     const val FEATURE_PING = 1
     const val FEATURE_KEY = 2
+    const val FEATURE_IME = 4
     const val FEATURE_POWER = 32
     const val FEATURE_VOLUME = 64
-    const val FEATURES = FEATURE_PING or FEATURE_KEY or FEATURE_POWER or FEATURE_VOLUME
+    const val FEATURES = FEATURE_PING or FEATURE_KEY or FEATURE_IME or FEATURE_POWER or FEATURE_VOLUME
 
     fun configure(features: Int): ByteArray = Proto.encode {
         message(1) {
@@ -35,6 +36,23 @@ internal object RemoteMessages {
         message(10) {
             number(1, code.toLong())
             number(2, 3) // SHORT: the service synthesizes down/up.
+        }
+    }
+
+    /** One insertion at the TV cursor, without submitting the field or replaying earlier edits. */
+    fun text(value: String, ime: RemoteImeState): ByteArray = Proto.encode {
+        message(21) { // RemoteImeBatchEdit
+            number(1, ime.imeCounter)
+            number(2, ime.fieldCounter)
+            message(3) { // RemoteEditInfo
+                number(1, 1) // Insert.
+                message(2) {
+                    // Android cursor positions are UTF-16 offsets, not UTF-8 byte counts.
+                    number(1, value.length.toLong())
+                    number(2, value.length.toLong())
+                    string(3, value)
+                }
+            }
         }
     }
 

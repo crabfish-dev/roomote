@@ -17,18 +17,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-object RoomoteStyle {
-    val ink = Color.rgb(31, 43, 54)
-    val muted = Color.rgb(95, 103, 103)
-    val background = Color.rgb(248, 247, 242)
-    val surface = Color.rgb(239, 239, 232)
-    val border = Color.rgb(223, 225, 217)
-    val accent = Color.rgb(166, 75, 46)
-    val accentLight = Color.rgb(250, 231, 218)
-    val white = Color.rgb(255, 255, 252)
-    val green = Color.rgb(67, 112, 86)
-}
-
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
 fun rounded(color: Int, radius: Float = 24f, stroke: Int? = null, context: Context): GradientDrawable =
@@ -41,12 +29,12 @@ fun rounded(color: Int, radius: Float = 24f, stroke: Int? = null, context: Conte
 
 fun ripple(context: Context, color: Int, radius: Float = 24f, stroke: Int? = null) =
     RippleDrawable(
-        ColorStateList.valueOf(Color.argb(32, 31, 43, 54)),
+        ColorStateList.valueOf((context.palette.ink and 0x00FFFFFF) or 0x20000000),
         rounded(color, radius, stroke, context),
         rounded(Color.WHITE, radius, context = context)
     )
 
-fun text(context: Context, value: String, size: Float, color: Int = RoomoteStyle.ink, bold: Boolean = false) =
+fun text(context: Context, value: String, size: Float, color: Int = context.palette.ink, bold: Boolean = false) =
     TextView(context).apply {
         this.text = value
         textSize = size
@@ -58,11 +46,11 @@ fun text(context: Context, value: String, size: Float, color: Int = RoomoteStyle
 enum class Symbol {
     TV, WIFI, CHEVRON_UP, CHEVRON_DOWN, CHEVRON_LEFT, CHEVRON_RIGHT,
     BACK, HOME, MENU, PLUS, MINUS, MUTE, VOLUME, PLAY_PAUSE, PREVIOUS, NEXT,
-    POWER, INPUT, CLOSE, REFRESH, CHECK, LINK, INFO
+    KEYBOARD, DPAD, TOUCHPAD, POWER, INPUT, CLOSE, REFRESH, CHECK, LINK, INFO
 }
 
 /** Small vector icons, drawn on a 24×24 grid so controls remain crisp at every density. */
-class SymbolView(context: Context, var symbol: Symbol, var tint: Int = RoomoteStyle.ink) : View(context) {
+class SymbolView(context: Context, var symbol: Symbol, var tint: Int = context.palette.ink) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.8f
@@ -145,6 +133,27 @@ class SymbolView(context: Context, var symbol: Symbol, var tint: Int = RoomoteSt
                 line(19f, 5f, 19f, 19f)
                 path(5f, 5f, 5f, 19f, 15f, 12f, close = true, fill = true)
             }
+            Symbol.KEYBOARD -> {
+                canvas.drawRoundRect(1.5f, 5f, 22.5f, 19f, 2.5f, 2.5f, paint)
+                for (x in 6..18 step 3) {
+                    canvas.drawPoint(x.toFloat(), 9f, paint)
+                    canvas.drawPoint(x.toFloat(), 12f, paint)
+                }
+                line(8f, 15.5f, 16f, 15.5f)
+            }
+            Symbol.DPAD -> {
+                canvas.drawCircle(12f, 12f, 10f, paint)
+                canvas.drawCircle(12f, 12f, 2.5f, paint)
+                line(12f, 5f, 12f, 6f)
+                line(12f, 18f, 12f, 19f)
+                line(5f, 12f, 6f, 12f)
+                line(18f, 12f, 19f, 12f)
+            }
+            Symbol.TOUCHPAD -> {
+                canvas.drawRoundRect(2f, 3f, 22f, 21f, 4f, 4f, paint)
+                path(8f, 16f, 16f, 8f)
+                path(10f, 8f, 16f, 8f, 16f, 14f)
+            }
             Symbol.POWER -> {
                 canvas.drawArc(RectF(3f, 3f, 21f, 21f), -50f, 280f, false, paint)
                 line(12f, 2f, 12f, 11f)
@@ -178,8 +187,8 @@ class IconButton(
     context: Context,
     icon: Symbol,
     label: String,
-    color: Int = RoomoteStyle.surface,
-    tint: Int = RoomoteStyle.ink,
+    color: Int = context.palette.surface,
+    tint: Int = context.palette.ink,
     radius: Float = 20f,
     iconSize: Int = 24
 ) : FrameLayout(context) {
@@ -200,7 +209,7 @@ class IconButton(
 class DPad(context: Context, onKey: (Int) -> Unit) : FrameLayout(context) {
     val keyButtons = mutableListOf<View>()
     init {
-        background = rounded(RoomoteStyle.surface, 160f, RoomoteStyle.border, context)
+        background = rounded(context.palette.surface, 160f, context.palette.border, context)
         val positions = listOf(
             Triple(Symbol.CHEVRON_UP, android.view.KeyEvent.KEYCODE_DPAD_UP, "Up"),
             Triple(Symbol.CHEVRON_DOWN, android.view.KeyEvent.KEYCODE_DPAD_DOWN, "Down"),
@@ -222,9 +231,9 @@ class DPad(context: Context, onKey: (Int) -> Unit) : FrameLayout(context) {
             button.setOnClickListener { onKey(code) }
             keyButtons += button
         }
-        val ok = text(context, "OK", 21f, RoomoteStyle.white, true).apply {
+        val ok = text(context, "OK", 21f, context.palette.white, true).apply {
             gravity = Gravity.CENTER
-            background = ripple(context, RoomoteStyle.ink, 50f)
+            background = ripple(context, context.palette.ink, 50f)
             isClickable = true
             isFocusable = true
             contentDescription = "Select"

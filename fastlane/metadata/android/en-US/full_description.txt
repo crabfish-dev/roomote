@@ -3,17 +3,25 @@ Control your compatible Android TV or Google TV from your Android phone with Roo
 Connect your phone and TV to the same local network, choose your TV, and enter the pairing code shown on its screen. Roomote saves the pairing on your phone and reconnects to your last successfully connected TV when you return to the app.
 
 REMOTE CONTROLS
-• Direction pad and select
+• D-pad or touchpad. Swipe to move and tap for OK.
 • Back, Home and Menu
 • Volume and mute
 • Play/pause, previous and next
 • Power and input controls where supported by your TV
 
+MAKE IT YOURS
+Tap the TV icon to follow your phone's theme or choose Light or Dark. If Input or Menu does nothing, hold the button to try alternatives. Choose HDMI 1–4 or Live TV for Input, or Settings, Media menu or Contents for Menu. Save your choices separately for each paired TV.
+
+TYPE ON YOUR PHONE
+Select a text field on the TV and tap the keyboard icon in Roomote. Type or use your phone keyboard's dictation if available. Review the text, then tap Send to TV. Text entry depends on the TV and the app you're using.
+
+Roomote does not save your text or access your microphone. Your keyboard provider may process dictation online.
+
 FIND AND SAVE YOUR TV
 Discover compatible TVs on your network or enter a TV's IP address manually. Keep multiple saved TVs and switch between them.
 
 LOCAL CONNECTION
-Remote commands travel directly between your phone and TV over an encrypted connection. Roomote uses no developer-operated remote-control server. Pairing exchanges a public certificate with your TV; its private key stays in Android's secure keystore.
+Remote commands travel directly between your phone and TV over an encrypted connection. Roomote uses no developer-operated remote-control server. Pairing exchanges a public certificate with your TV. Its private key stays in Android's secure keystore.
 
 Roomote is free, with no advertising, in-app purchases or Roomote account.
 
@@ -22,7 +30,7 @@ Your TV must provide the compatible Android TV Remote Service v2. Availability a
 
 The TV must be reachable on your local network. Guest Wi-Fi and networks that isolate devices can prevent connection. Power controls cannot turn on an unplugged TV or a TV whose network connection is unavailable.
 
-Roomote does not provide infrared control, voice input, text entry, screen mirroring or casting. It does not include TV channels or streaming content.
+Roomote does not provide mouse control, a voice assistant, infrared control, screen mirroring or casting. It does not include TV channels or streaming content.
 
 Roomote is an independent app and is not affiliated with Google or any TV manufacturer.
 

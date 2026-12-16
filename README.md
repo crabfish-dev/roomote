@@ -15,11 +15,17 @@ The direct download page includes installation instructions. The test APK and Go
 - Local TV discovery and manual IP address entry.
 - Six-character TV-code pairing and saved devices.
 - Automatic reconnection to the last successfully connected TV, including discovery-assisted recovery after its IP address changes.
-- Directional pad, OK, Home, Back, Menu, and input selection.
+- Directional pad, OK, Home, Back, Menu, and Input.
 - Volume, mute, playback, and power controls.
 - Connection management, help, and privacy information in TV settings.
 
-Key behavior depends on the TV firmware and active app. This version does not provide voice input, a text keyboard, casting, screen mirroring, Bluetooth or infrared control, or ADB control.
+### New in the 1.5.0 candidate
+
+- **Input and Menu.** Hold either button or open **TV settings** to try a different command. Input can select HDMI 1–4 or Live TV. Menu can open Settings, Media menu, or Contents. Save the option that works for each paired TV.
+- **Appearance and navigation.** Tap the TV icon to choose System (the default), Light, or Dark. Switch between the D-pad and touchpad. Swipe to move the selection and tap for OK. The touchpad sends directional keys, so it won't move a mouse pointer.
+- **Text entry.** Select a text field on the TV and tap the keyboard icon in Roomote. Type or use your phone keyboard's dictation if available. Review the text and tap **Send to TV**. Roomote does not access the microphone or start a voice assistant.
+
+Key and text support depend on the TV firmware and active app. Roomote does not provide casting, screen mirroring, Bluetooth or infrared control, or ADB control.
 
 Roomote is an independent project and is not affiliated with Google or a TV manufacturer. Its client implements the community-documented Android TV Remote Service v2 protocol; it does not use an official Google remote SDK.
 
@@ -97,7 +103,7 @@ For manual UI checks without a TV, an optional simulator uses Node.js and OpenSS
 node scripts/tv-simulator.mjs
 ```
 
-In an Android emulator, enter `10.0.2.2` as the TV address and use the pairing code printed by the simulator. The fixture binds only to loopback and does not advertise discovery. Type `quit` to stop it and remove its temporary identity.
+In an Android emulator, enter `10.0.2.2` as the TV address and use the pairing code printed by the simulator. The fixture binds only to loopback and does not advertise discovery. For text input, it starts with a focused field. Type `blur` to simulate a rejection or `focus` to restore the field. Type `quit` to stop it and remove its temporary identity.
 
 Emulator and simulator results do not establish compatibility with a real TV or its standby behavior. Test discovery, pairing, and key effects on physical TVs when changing the protocol or connection logic.
 
@@ -105,7 +111,9 @@ Emulator and simulator results do not establish compatibility with a real TV or 
 
 Saved TV details and certificate fingerprints remain in private app storage. Each saved TV has a stable local UUID, and its authenticated certificate is pinned to that identity rather than its current IP address. Roomote only saves a rediscovered or manually updated address after TLS authentication and the remote protocol handshake succeed. The phone's pairing private key is generated in Android Keystore. Pairing and remote control use TLS; the public pairing certificate can be visible in a TLS 1.2 handshake, and local discovery announcements are not encrypted.
 
-**Forget TV** removes that TV's saved details and certificate fingerprint. It does not delete the phone's shared pairing identity or revoke authorization stored by the TV. Clear Roomote's storage or uninstall it to remove local app data; use the TV's own paired-device settings to revoke access there.
+Roomote saves appearance and navigation choices on the phone. It does not save or log text sent to a TV. Your keyboard provider may process dictation online, and the receiving TV app handles submitted text under its own policies.
+
+**Forget TV** removes that TV's saved details, button choices, and certificate fingerprint. It does not delete the phone's shared pairing identity or revoke authorization stored by the TV. Clear Roomote's storage or uninstall it to remove local app data. Use the TV's own paired-device settings to revoke access there.
 
 See the [privacy policy](https://roomote.crabfish.dev/privacy/) for details and [SECURITY.md](SECURITY.md) for private vulnerability reporting.
 
@@ -121,6 +129,8 @@ See the [privacy policy](https://roomote.crabfish.dev/privacy/) for details and 
 | A saved TV still rejects the connection | Confirm the address and service availability. A reset certificate or revoked phone authorization requires explicit pairing with a new TV code. |
 | Another previously saved TV needs pairing after an upgrade | Older versions did not retain enough identity information for every TV. Select its saved entry and pair once. The most recently used pairing migrates when its ownership can be established safely. |
 | Connection works but a key has no effect | Try Home or a directional key. Input, volume, and media handling can vary with firmware, the current app, and an external audio system. |
+| Input or Menu still does nothing after trying other commands | Press Home and use the D-pad to find Inputs or Settings, then press OK. These options vary by TV. |
+| Text does not appear on the TV | Select a TV text field first. Some TV apps ignore remote text. Use the TV's on-screen keyboard with the D-pad if needed. |
 | Power off works but power on does not | The TV may disable networking in standby. Review the TV's supported standby settings; the app cannot wake a network service that is offline. |
 
 As a useful compatibility check, try pairing the same TV with the Google TV phone app. Successful pairing there is evidence that the TV exposes the service, but is not proof that every Roomote function has been validated.

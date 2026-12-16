@@ -1,5 +1,44 @@
 # Validation
 
+## Roomote 1.5.0 candidate, 16 December 2026
+
+The local build passed 17 JVM tests, two runs of all 78 Android instrumentation
+tests on API 36 and 68 release guard assertions. Debug and release lint each
+reported 0 errors and 26 warnings.
+
+The signed APK upgraded a paired 1.4.0 installation on a temporary emulator.
+We checked the SHA-256 of the installed APK. It reconnected to the same local
+fixture without a new code. The fixture recorded one standard Input and Menu
+event each. Trying and then tapping the saved HDMI 2 and Settings options
+produced two events per option. Swiping right, swiping up and tapping produced
+Right, Up and OK. A cold start retained the shortcuts and touchpad.
+
+We checked Dark, explicit Light with Android in night mode, both System modes,
+and 150% font size. The keyboard kept a draft available after the fixture
+declined an edit. Refocusing and explicitly retrying produced one insertion.
+Rotation kept Send disabled until the next edit. Disconnect and Forget TV
+completed without an app crash. After forgetting, the next cold start stayed
+disconnected and the default labels returned.
+
+| Local artifact | Value |
+| --- | --- |
+| Version | 1.5.0 (7) |
+| APK size | 96,260 bytes |
+| APK SHA-256 | `e339fd191c04f3607e6d86bc0c711eced26845943184ade20363de2563e8045e` |
+| Matching mapping SHA-256 | `a04b73c65acb4aa2197739db3a2b11ff0200b7241d4e6ca8733c0a7417649528` |
+
+Fastlane also froze the signed 1.5.0 (7) Play bundle with SHA-256
+`00f155bbc50e1b48886ed37d5de9721da83b932038c5e968171de1907c25dc17`.
+It includes the mapping above, targets API 36 and contains no native libraries.
+We verified the installed universal APK against the one derived from this bundle.
+It matched the direct APK's compiled code and passed the paired upgrade, all 16
+standard controls, shortcuts, dark mode, touchpad, text retry, rotation,
+cold-start reconnect, disconnect and forget checks.
+
+These checks used a local simulator. Physical TCL Android 12 key handling,
+the Nokia X20 on Android 14, keyboard-provider dictation and TV app text
+acceptance remain unverified.
+
 ## Recorded release checks — 20 October 2026
 
 The 1.3.0 release passed 14 JVM tests, 23 Android instrumentation tests, Android
@@ -142,6 +181,10 @@ Record the phone model/Android version, TV model/firmware, and installed Android
 | Cancel while searching for a moved TV | Search stops reconnecting; later discovery and socket callbacks do not revive the cancelled session. |
 | Use Home, Back, all directions, and OK | TV navigates as expected without duplicate commands. |
 | Use volume, mute, media, menu, and input | Observe and record TV/app-specific behavior. |
+| Hold Input or Menu, pick one alternative and tap Try on TV | Record the exact model, current TV app and visible result. Save a working choice and confirm a tap still works after reconnect. |
+| Switch the phone theme while connected, then override it under the TV icon | The System option follows the phone. Light and Dark remain fixed. Pairing stays active. |
+| Switch to the touchpad and alternate swipes and taps | Each short swipe moves one step. A tap selects. A swipe never selects. |
+| Focus a TV search field, type or dictate on the phone, then tap Send to TV | Text stays in the phone draft until confirmation. In a supported field it appears once, without an Enter press. |
 | Power the TV off and try to wake it | Record whether its service remains reachable; do not assume every standby mode supports wake. |
 | Disable TV network access while connected | App leaves the ready state and allows a subsequent retry. |
 | Switch Wi-Fi or leave the app | No stale discovery results or callbacks create a false connected state. |

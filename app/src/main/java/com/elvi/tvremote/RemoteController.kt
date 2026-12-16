@@ -26,6 +26,7 @@ class RemoteController internal constructor(
     private val worker = Executors.newSingleThreadExecutor()
     private var stateListener: ((RemoteUiState) -> Unit)? = onState
     private val prefs = context.applicationContext.getSharedPreferences("roomote.devices", Context.MODE_PRIVATE)
+    private val remotePreferences = RemotePreferences(context.applicationContext)
     private val lastUsed = LastUsedTvStore(prefs)
     private val savedStore = SavedTvStore(prefs)
     private var storageError: String? = null
@@ -51,6 +52,7 @@ class RemoteController internal constructor(
         var token = 0
         var active = false
         var connected = false
+        var textRevision = 0
     }
 
     private val discovery = discoveryFactory(
@@ -283,6 +285,7 @@ class RemoteController internal constructor(
         val tv = state.selected ?: return
         resetConnection()
         client.forget(tv)
+        remotePreferences.forget(tv.id)
         lastUsed.forget(tv)
         saved.remove(tv.id)
         writeSaved()
@@ -296,6 +299,34 @@ class RemoteController internal constructor(
         enqueue(epoch) {
             try { client.sendKey(code) }
             catch (error: Exception) { fail(epoch, error, "Connection lost. Turn on the TV and reconnect.") }
+        }
+    }
+
+    /** True means queued for the current TV. No draft or submitted text enters UI state or storage. */
+    fun sendText(text: String): Boolean {
+        val attempt = connection ?: return false
+        if (closed || state.phase != ConnectionPhase.CONNECTED || !state.textInputSupported || text.isEmpty()) return false
+        val revision = ++attempt.textRevision
+        if (state.textInputError != null) update(state.copy(textInputError = null))
+        // The same serialized worker connects replacement TVs. A switch invalidates
+        // this epoch before any queued edit could reach the next session.
+        return enqueue(attempt.epoch) {
+            try {
+                client.sendText(text)
+            } catch (_: RemoteClient.TextInputException) {
+                main.post {
+                    if (connection === attempt && revision == attempt.textRevision && state.phase == ConnectionPhase.CONNECTED) {
+                        update(state.copy(textInputError = "Couldn't send text. Check the TV's text field and try again."))
+                    }
+                }
+            } catch (_: IOException) {
+                main.post {
+                    if (connection === attempt) {
+                        resetConnection()
+                        update(state.copy(phase = ConnectionPhase.ERROR, message = "Connection lost. Reconnect to your TV."))
+                    }
+                }
+            }
         }
     }
 
@@ -327,6 +358,15 @@ class RemoteController internal constructor(
         override fun onPower(isOn: Boolean) = main.postUnit {
             if (isCurrent(attempt, token) && attempt.connected) update(state.copy(powerOn = isOn))
         }
+        override fun onTextInput(supported: Boolean, ready: Boolean) = main.postUnit {
+            if (!isCurrent(attempt, token) || !attempt.connected || state.phase != ConnectionPhase.CONNECTED) return@postUnit
+            // Refocusing a TV field after rejection must leave the same draft eligible for retry.
+            update(state.copy(textInputSupported = supported, textInputReady = supported && ready))
+        }
+        override fun onTextInputRejected() = main.postUnit {
+            if (!isCurrent(attempt, token) || state.phase != ConnectionPhase.CONNECTED || !state.textInputSupported) return@postUnit
+            update(state.copy(textInputError = "The TV declined the text. Select a text field on the TV and try again."))
+        }
     }
 
     private fun isCurrent(attempt: ConnectionAttempt, token: Int) =
@@ -344,10 +384,12 @@ class RemoteController internal constructor(
         return generation
     }
 
-    private fun enqueue(epoch: Int, action: () -> Unit) {
-        if (closed) return
-        try { worker.execute { if (!closed && epoch == generation) action() } }
-        catch (_: RejectedExecutionException) { /* Activity has been destroyed. */ }
+    private fun enqueue(epoch: Int, action: () -> Unit): Boolean {
+        if (closed || epoch != generation) return false
+        return try {
+            worker.execute { if (!closed && epoch == generation) action() }
+            true
+        } catch (_: RejectedExecutionException) { false }
     }
 
     private fun fail(epoch: Int, error: Exception, fallback: String) {
@@ -373,7 +415,9 @@ class RemoteController internal constructor(
     private fun devicesChanged() { update(state.copy(devices = deviceList())) }
     private fun update(newState: RemoteUiState) {
         if (!closed) {
-            state = newState
+            state = if (state.phase == ConnectionPhase.CONNECTED && newState.phase != ConnectionPhase.CONNECTED) {
+                newState.copy(textInputSupported = false, textInputReady = false, textInputError = null)
+            } else newState
             stateListener?.invoke(state)
         }
     }

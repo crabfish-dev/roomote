@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.Roomote" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#FFAA89</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#12161A</item>
+        <item name="android:navigationBarColor">#12161A</item>
+        <item name="android:statusBarColor">#12161A</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

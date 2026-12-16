@@ -12,6 +12,7 @@ internal interface TvConnection {
     fun migratePairing(id: String, host: String)
     fun forget(tv: TvDevice)
     fun sendKey(code: Int)
+    fun sendText(text: String)
     fun disconnect()
     fun cancelPairing()
 }
@@ -26,6 +27,7 @@ internal class AndroidTvConnection(context: Context) : TvConnection {
     override fun migratePairing(id: String, host: String) { client.migratePairing(id, host) }
     override fun forget(tv: TvDevice) = client.forget(tv.host, tv.id)
     override fun sendKey(code: Int) = client.sendKey(code)
+    override fun sendText(text: String) = client.sendText(text)
     override fun disconnect() = client.disconnect()
     override fun cancelPairing() = client.cancelPairing()
 }
