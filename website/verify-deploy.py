@@ -15,6 +15,9 @@ parser.add_argument("--version", required=True, help="Version ID returned by cf 
 args = parser.parse_args()
 root = Path(__file__).resolve().parent
 base = "https://roomote.crabfish.dev"
+# Cloudflare prepends a managed crawler policy on this domain. Pin the reviewed
+# block separately so changes to either its rules or the site's sitemap fail QA.
+managed_robots_sha256 = "3073d1e371afb3271c7666148766fedc5145f7d8440f7114062db79b7bd58add"
 expected_apks = {
     "/downloads/roomote-1.3.0.apk": {
         "filename": "Roomote-1.3.0.apk",
@@ -67,6 +70,10 @@ def inspect(route):
         body = response.read()
         headers = {key.lower(): value for key, value in response.headers.items()}
         local, expected_status = routes[route]
+        source = (root / "dist" / local).read_bytes()
+        managed_prefix = None
+        if route == "/robots.txt" and body != source and source and body.endswith(source):
+            managed_prefix = hashlib.sha256(body[:-len(source)]).hexdigest()
         scripts = Scripts()
         if "text/html" in headers.get("content-type", ""):
             scripts.feed(body.decode("utf-8"))
@@ -77,7 +84,9 @@ def inspect(route):
             "final_url": response.url,
             "bytes": len(body),
             "sha256": hashlib.sha256(body).hexdigest(),
-            "matches_deployed_source": body == (root / "dist" / local).read_bytes(),
+            "matches_deployed_source": body == source or managed_prefix == managed_robots_sha256,
+            "matches_source_byte_for_byte": body == source,
+            "managed_robots_prefix_sha256": managed_prefix,
             "headers": {
                 key: headers[key]
                 for key in (

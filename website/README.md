@@ -44,7 +44,9 @@ python3 verify-deploy.py --version VERSION_ID_FROM_DEPLOY
 
 It checks HTTPS responses, source hashes, security headers, the privacy alias,
 custom 404, download headers, and the absence of scripts/cookies. Generated
-`evidence/` is ignored.
+`evidence/` is ignored. For `/robots.txt`, the verifier accepts the exact local
+file alone or preceded by Cloudflare's reviewed crawler policy. If that prefix
+changes, inspect the live rules and the sitemap line before updating its hash.
 
 ## Source map
 
