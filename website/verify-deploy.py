@@ -24,6 +24,10 @@ expected_apks = {
         "filename": "Roomote-1.4.0.apk",
         "sha256": "93df0ea33806b558a884cc933185dcca944472b926232c3aa54bee2c2fc9f4de",
     },
+    "/downloads/roomote-1.5.0.apk": {
+        "filename": "Roomote-1.5.0.apk",
+        "sha256": "e339fd191c04f3607e6d86bc0c711eced26845943184ade20363de2563e8045e",
+    },
 }
 routes = {
     "/": ("index.html", 200),
@@ -36,6 +40,7 @@ routes = {
     "/assets/icon.svg": ("assets/icon.svg", 200),
     "/assets/social.png": ("assets/social.png", 200),
     "/assets/remote-screen.png": ("assets/remote-screen.png", 200),
+    "/assets/touchpad-dark.png": ("assets/touchpad-dark.png", 200),
     "/styles.css": ("styles.css", 200),
     "/privacy-policy": ("privacy/index.html", 200),
     "/roomote-verification-missing-page": ("404.html", 404),
@@ -78,7 +83,7 @@ def inspect(route):
                 for key in (
                     "content-type", "content-security-policy", "x-content-type-options",
                     "referrer-policy", "permissions-policy", "x-frame-options",
-                    "cache-control", "server", "cf-ray", "location", "content-disposition",
+                    "cache-control", "server", "cf-ray", "location", "content-disposition", "x-robots-tag",
                 )
                 if key in headers
             },
@@ -102,6 +107,7 @@ checks = {
     "no_set_cookie": all(not item["sets_cookie"] for item in results),
     "privacy_alias_redirects": next(item for item in results if item["path"] == "/privacy-policy")["final_url"] == base + "/privacy/",
     "apk_content_type": all(item["headers"].get("content-type") == "application/vnd.android.package-archive" for item in apk_results),
+    "apk_noindex": all("noindex" in item["headers"].get("x-robots-tag", "") for item in apk_results),
     "apk_download_filename": all(
         item["headers"].get("content-disposition") == f'attachment; filename="{expected_apks[item["path"]]["filename"]}"'
         for item in apk_results

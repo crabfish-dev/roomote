@@ -53,7 +53,7 @@ custom 404, download headers, and the absence of scripts/cookies. Generated
 - `dist/support/index.html`: setup and troubleshooting.
 - `dist/test/index.html`: direct APK testing instructions.
 - `dist/styles.css`: shared responsive styles.
-- `dist/assets/`: original branding, social artwork and an app screenshot.
+- `dist/assets/`: original branding, social artwork and the light and dark 1.5.0 screenshots.
 - `dist/sitemap.xml`, `robots.txt`: search indexing configuration.
 - `dist/404.html`, `_headers`, `_redirects`: errors, headers and URL aliases.
 
@@ -67,30 +67,30 @@ The maintained download is at [roomote.crabfish.dev/test/](https://roomote.crabf
 Generated APKs are distributed separately and are excluded from Git. To preview
 or deploy the download locally, place the exact tested APK at the path linked by
 `dist/test/index.html` and covered by `_headers`, currently
-`dist/downloads/roomote-1.4.0.apk`. Keep `dist/downloads/roomote-1.3.0.apk` available
-as well: its previously shared URL and download headers remain valid. Do not
-overwrite a versioned URL with a different binary. `verify-deploy.py` checks both
-versions against their expected SHA-256 values as well as the local files.
+`dist/downloads/roomote-1.5.0.apk`. Keep the existing 1.3.0 and 1.4.0 downloads
+in place for their previously shared URLs. Never overwrite a versioned URL with
+a different binary. `verify-deploy.py` checks all three files against their
+expected SHA-256 values, local bytes and attachment headers.
 
-The prepared 1.4.0 APK is version code 6, 78,172 bytes, with SHA-256
-`93df0ea33806b558a884cc933185dcca944472b926232c3aa54bee2c2fc9f4de`.
-Deploy the exact verified binary; these source updates do not themselves confirm
-that the new download is publicly available.
+The 1.5.0 APK is version code 7, 96,260 bytes, with SHA-256
+`e339fd191c04f3607e6d86bc0c711eced26845943184ade20363de2563e8045e`.
+Deploy the exact verified binary and check the responses after deployment.
 
-Users of the earlier direct APK should install over the existing copy to preserve
-their app data. The last-used pairing migrates when its identity can be established;
-other legacy saved TVs need one explicit pairing. Subsequent address changes can
-use discovery-assisted recovery or the saved TV's **Update address** action.
+Users of an earlier direct APK can install over their existing copy to preserve
+their app data. The last-used pairing migrates when its identity can be established.
+Upgrades from before 1.4.0 may need a fresh pairing for other saved TVs. Subsequent
+address changes can use discovery-assisted recovery or **Update address**.
 
-A manually signed APK can have a different certificate from a Google Play build.
-Moving between them requires uninstalling and pairing TVs again. Keep that
-notice on the download page.
+The direct APK and Play builds use different signing certificates. Switching
+between them requires uninstalling and pairing again. Keep that notice visible
+before the download button.
 
 ## Store availability
 
-The landing page currently says **Google Play release in preparation**. Only
-replace that text and add a Play install action after verifying a public listing.
-An uploaded bundle or submitted review is not evidence that the app is available.
+The public [Google Play listing](https://play.google.com/store/apps/details?id=com.elvi.tvremote)
+was verified on 16 December 2026. Keep the separate 1.5.0 test download clearly
+identified until that version is publicly available through Play. A submission
+or upload does not prove availability.
 
 The privacy policy reflects the present implementation. Recheck it whenever
 SDKs, permissions, data flows, support handling or hosting behavior change.
